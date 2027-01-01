@@ -92,7 +92,7 @@ def diffusion_coefficient(t, msd_values, dim: int, start: float = 0.2, end: floa
     """Einstein relation MSD = 2 d D t, fitted over the middle part of the curve.
 
     The start is skipped because atoms first move freely (MSD grows as t**2);
-    the end is skipped because few time origins contribute there.
+    the end is skipped because fewer time origins contribute there.
     """
     i0 = max(1, int(start * len(t)))
     i1 = max(i0 + 2, int(end * len(t)))
