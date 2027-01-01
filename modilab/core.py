@@ -324,8 +324,9 @@ def run(p: Parameters, callback: Optional[Callable[[float], None]] = None) -> Re
 
     for i in range(1, p.n_steps + 1):
         # Velocity Verlet: half a kick, a full drift, new forces, half a kick.
-        # The symmetry between the first and last line makes the scheme time
-        # reversible, which is why its energy error stays bounded (Module 2).
+        # The scheme is time reversible and symplectic (it preserves phase space
+        # volume). For a small enough dt its energy error therefore oscillates
+        # within a narrow band and does not drift steadily (Module 2).
         v += 0.5 * dt * f
         pos += dt * v
         unwrapped += dt * v
@@ -380,9 +381,10 @@ def dimer(r0: float = 1.5, v0: float = 0.0, dt: float = 0.01, n_steps: int = 200
     """Two Lennard-Jones atoms (mass 1 each) moving along a line.
 
     The relative coordinate r obeys mu * r'' = F(r) with reduced mass mu = 1/2.
-    Euler uses only the force at the start of the step and therefore always
-    overshoots; the error adds up and the energy grows. Velocity Verlet uses the
-    force at both ends of the step, at the same cost of one new force per step.
+    Explicit Euler uses only the force and velocity at the start of the step. In
+    a bound vibration its errors add up and the energy grows steadily. Velocity
+    Verlet uses the force at both ends of the step, at the same cost of one new
+    force per step.
     method: "euler" (explicit Euler) or "verlet" (velocity Verlet).
     """
     mu = 0.5
