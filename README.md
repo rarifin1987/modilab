@@ -8,7 +8,7 @@ Students work in the browser without writing code.
 
 *Ringkasan bahasa Indonesia ada di bagian akhir dokumen ini.*
 
-## Learning modules (v0.3.1)
+## Learning modules (v0.3.2)
 
 | Module | Topic | Guided simulation |
 |---|---|---|
@@ -17,10 +17,11 @@ Students work in the browser without writing code.
 | 3 | Periodic box and units | Periodic images animation, unit conversion calculator |
 | 4 | Temperature and ensembles | NVE vs NVT (Berendsen) from identical initial states |
 | 5 | Maxwell-Boltzmann distribution | Relaxation from equal speeds, in 2D or 3D |
-| 6 | Structure of matter | g(r) and coordination number for gas, liquid and solid; 2D hexagonal and 3D fcc |
+| 6 | Structure of matter | g(r) and coordination number for a dilute fluid, a liquid and a solid; 2D hexagonal and 3D fcc; liquid argon at 85 K beside neutron diffraction data |
 
 Each module contains learning objectives, concept text with equations,
-the simulation, analysis questions and a three question quiz. A free
+a prediction prompt (optional to answer), the simulation, analysis
+questions and a three question quiz. A free
 laboratory offers the full 2D simulator with energy, g(r), MSD, speed
 distribution and data export.
 
@@ -60,12 +61,12 @@ streamlit run app.py
 python -m pytest tests
 ```
 
-The 43 tests cover force and energy consistency in 2D and 3D, energy
+The 59 tests cover force and energy consistency in 2D and 3D, energy
 conservation, momentum conservation, thermostat behaviour, lattice
 geometry, relaxation to the Maxwell-Boltzmann distribution, the
 second order accuracy of velocity Verlet, unit conversion against the
 source table and dimensional consistency, consistency of all translation and content files, and a
-start up test of the full application in both languages.
+start up test of the full application and of every module page in both languages.
 
 ## Code layout
 
@@ -110,7 +111,7 @@ MoDiLab is released under the MIT License. See the `LICENSE` file.
 
 ## Ringkasan dalam bahasa Indonesia
 
-MoDiLab versi 0.3.1 berisi enam modul pembelajaran berurutan (gaya
+MoDiLab versi 0.3.2 berisi enam modul pembelajaran berurutan (gaya
 antaratom, persamaan gerak, kotak periodik dan satuan, suhu dan ensemble,
 distribusi Maxwell-Boltzmann, struktur zat) dan satu laboratorium bebas.
 Setiap modul memuat tujuan pembelajaran, uraian konsep, simulasi terpandu,

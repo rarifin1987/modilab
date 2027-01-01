@@ -100,3 +100,25 @@ def test_invalid_inputs_rejected():
         Parameters(thermostat="nose-hoover")
     with pytest.raises(ValueError):
         Parameters(dim=3, lattice="hex")
+
+
+def test_open_lattice_heats_up_because_potential_energy_falls():
+    r = run(Parameters(dim=3, lattice="fcc", cells=3, density=0.5, temperature=1.0,
+                       thermostat="nve", velocity_init="equal_speed", n_steps=1500))
+    end = slice(-300, None)
+    assert r.temperature[end].mean() > r.temperature[0] + 0.05
+    assert r.potential_energy[end].mean() < r.potential_energy[0] - 0.1
+
+
+def test_dense_crystal_that_melts_cools_down():
+    r = run(Parameters(dim=3, lattice="fcc", cells=3, density=0.9, temperature=2.5,
+                       initial_noise=0.01, thermostat="nve", n_steps=2000))
+    end = slice(-500, None)
+    assert r.temperature[end].mean() < r.temperature[0]
+    assert r.potential_energy[end].mean() > r.potential_energy[0]
+
+
+def test_module_6_states_match_the_paper():
+    from modilab.ui.states import STATES
+    assert STATES[3] == {"solid": (1.00, 0.50), "liquid": (0.80, 1.00), "dilute": (0.05, 1.50)}
+    assert STATES[2] == {"solid": (0.90, 0.30), "liquid": (0.75, 1.00), "dilute": (0.10, 1.50)}

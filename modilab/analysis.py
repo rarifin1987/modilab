@@ -21,7 +21,13 @@ def _shell_measure(edges: np.ndarray, dim: int) -> np.ndarray:
 
 def rdf(result: Result, discard_fraction: float = 0.3, n_bins: int = 100,
         frames: slice | None = None):
-    """Radial distribution function g(r)."""
+    """Radial distribution function g(r).
+
+    Count the pairs in thin shells of radius r and divide by the number expected
+    if the atoms were spread at random (an ideal gas of the same density). Hence
+    g = 1 means "no preference", g > 1 "found here more often than by chance".
+    Distances are limited to half the box, where the minimum image is valid.
+    """
     box = result.box
     sel = result.positions[equilibrated_index(result, discard_fraction):] \
         if frames is None else result.positions[frames]
@@ -40,7 +46,11 @@ def rdf(result: Result, discard_fraction: float = 0.3, n_bins: int = 100,
 
 
 def coordination_number(r: np.ndarray, g: np.ndarray, density: float, dim: int) -> np.ndarray:
-    """Running coordination number n(r) = rho * integral of g(r') dV'."""
+    """Running coordination number n(r) = rho * integral of g(r') dV'.
+
+    It counts the neighbours inside radius r. Read at the first minimum of g(r),
+    it gives the number of nearest neighbours: 6 (hexagonal) and 12 (fcc).
+    """
     dr = r[1] - r[0]
     shell = 2 * np.pi * r if dim == 2 else 4 * np.pi * r ** 2
     return density * np.cumsum(g * shell * dr)
@@ -60,7 +70,12 @@ def first_minimum_after_peak(r: np.ndarray, g: np.ndarray) -> float:
 
 
 def msd(result: Result, discard_fraction: float = 0.3):
-    """Mean square displacement averaged over multiple time origins."""
+    """Mean square displacement averaged over multiple time origins.
+
+    Any stored frame can serve as time zero, so one run yields many estimates
+    for the same time lag. Unwrapped positions are used; with wrapped positions
+    an atom that crosses the boundary would seem to jump back by a box length.
+    """
     k0 = equilibrated_index(result, discard_fraction)
     x = result.unwrapped_positions[k0:]
     x = x - x.mean(axis=1, keepdims=True)
@@ -74,7 +89,11 @@ def msd(result: Result, discard_fraction: float = 0.3):
 
 
 def diffusion_coefficient(t, msd_values, dim: int, start: float = 0.2, end: float = 0.8):
-    """Einstein relation MSD = 2 d D t, fitted over the middle part of the curve."""
+    """Einstein relation MSD = 2 d D t, fitted over the middle part of the curve.
+
+    The start is skipped because atoms first move freely (MSD grows as t**2);
+    the end is skipped because few time origins contribute there.
+    """
     i0 = max(1, int(start * len(t)))
     i1 = max(i0 + 2, int(end * len(t)))
     slope, intercept = np.polyfit(t[i0:i1], msd_values[i0:i1], 1)
@@ -82,7 +101,11 @@ def diffusion_coefficient(t, msd_values, dim: int, start: float = 0.2, end: floa
 
 
 def maxwell_boltzmann_speed(v: np.ndarray, T: float, dim: int) -> np.ndarray:
-    """Maxwell-Boltzmann speed distribution (m = k_B = 1) in 2 or 3 dimensions."""
+    """Maxwell-Boltzmann speed distribution (m = k_B = 1) in 2 or 3 dimensions.
+
+    The factor v (2D) or v**2 (3D) counts the directions that share one speed:
+    the circumference of a circle or the surface of a sphere of radius v.
+    """
     if dim == 2:
         return (v / T) * np.exp(-v ** 2 / (2 * T))
     return 4 * np.pi * v ** 2 * (2 * np.pi * T) ** -1.5 * np.exp(-v ** 2 / (2 * T))

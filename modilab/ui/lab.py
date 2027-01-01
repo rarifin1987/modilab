@@ -14,7 +14,7 @@ from .common import (BLUE, GREEN, GREY, RED, display, el_name, show,
                      speed_animation_2d, style, tr)
 
 PRESETS = {
-    "gas": dict(density=0.05, temperature=1.50, dt=0.005),
+    "dilute": dict(density=0.05, temperature=1.50, dt=0.005),
     "liquid": dict(density=0.70, temperature=1.00, dt=0.005),
     "solid": dict(density=0.95, temperature=0.20, dt=0.005),
 }

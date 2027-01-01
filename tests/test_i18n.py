@@ -63,3 +63,9 @@ def test_navigation_titles_exist_for_every_module():
         t = Translator(code)
         for m in MODULES:
             assert t(f"nav.{m}") != f"nav.{m}"
+
+
+def test_every_module_has_a_prediction_prompt():
+    for code in LANGUAGES:
+        for m in MODULES:
+            assert len(load(code)[f"pred.{m}"]) > 40, (code, m)

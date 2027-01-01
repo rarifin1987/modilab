@@ -12,6 +12,7 @@ from .. import analysis as A
 from ..core import build_lattice, dimer, lj_force, lj_potential
 from ..i18n import module_text
 from ..units_io import element, element_source, element_symbols, to_real, unit_scales
+from .states import STATES
 from .common import (BLUE, GREEN, GREY, ORANGE, RED, display, el_name, module_page,
                      show, simulate, snapshot_3d, speed_animation_2d, style,
                      time_controls, tr)
@@ -249,6 +250,9 @@ def _m04_sim(t):
     fig.update_yaxes(title_text=D.label("energy"), row=1, col=2)
     show(style(fig, t, height=460))
     half = len(nve.temperature) // 2
+    pe, ke = nve.potential_energy, nve.kinetic_energy
+    st.markdown(t("m04.balance", p0=t.num(pe[0], 2), p1=t.num(pe[half:].mean(), 2),
+                  k0=t.num(ke[0], 2), k1=t.num(ke[half:].mean(), 2)))
 
     def fluct(r):
         x = r.temperature[half:]
@@ -322,32 +326,60 @@ def m05():
 
 
 # =========================================================================== module 6
-PHASES = {2: {"solid": (0.90, 0.30), "liquid": (0.75, 1.00), "gas": (0.10, 1.50)},
-          3: {"solid": (1.00, 0.50), "liquid": (0.80, 1.00), "gas": (0.05, 1.50)}}
+# Liquid argon at 85 K from neutron diffraction: J. L. Yarnell et al., Phys. Rev. A 7,
+# 2130 (1973), as tabulated by P. L. Silvestrelli, J. Chem. Phys. 158, 134503 (2023).
+ARGON_EXPERIMENT = {"rmax": 3.68, "gmax": 3.05, "rmin": 5.18, "gmin": 0.56}
+ARGON_NUMBER_DENSITY = 0.02125      # atoms per cubic angstrom at 85 K
+
+
+def argon_state() -> tuple[float, float]:
+    """Reduced density and temperature of liquid argon at 85 K."""
+    e = element("Ar")
+    return ARGON_NUMBER_DENSITY * (e["sigma_nm"] * 10) ** 3, 85.0 / e["epsilon_K"]
+
+
+def argon_comparison(t, x, g, r_min):
+    """Table of the simulated g(r) features beside the measured ones."""
+    s = element("Ar")["sigma_nm"] * 10
+    sim = {"rmax": x[np.argmax(g)] * s, "gmax": g.max(), "rmin": r_min * s,
+           "gmin": np.interp(r_min, x, g)}
+    st.markdown(f"**{t('m06.exp_title')}**")
+    st.dataframe(pd.DataFrame([
+        {t("m06.exp_q"): t(f"m06.exp_{k}"), t("m06.exp_sim"): t.num(float(sim[k]), 2),
+         t("m06.exp_exp"): t.num(v, 2)} for k, v in ARGON_EXPERIMENT.items()]),
+        hide_index=True, width="stretch")
+    st.caption(t("m06.exp_src"))
 
 
 def _m06_sim(t):
     with st.form("m06_form"):
         c = st.columns(3)
         dim = c[0].radio(t("m06.system"), [2, 3], format_func=lambda d: t(f"m06.sys{d}"))
-        phase = c[1].radio(t("m06.phase"), ["solid", "liquid", "gas"],
+        phase = c[1].radio(t("m06.phase"), ["solid", "liquid", "dilute", "argon"],
                            format_func=lambda k: t(f"m06.{k}"))
         size = c[2].radio(t("m06.size"), ["small", "large"],
                           format_func=lambda k: {"small": "2D: N = 80 · 3D: N = 108",
                                                  "large": "2D: N = 168 · 3D: N = 256"}[k])
         st.form_submit_button(t("common.run"), type="primary")
+    argon = phase == "argon"
+    if argon and dim == 2:
+        st.info(t("m06.argon3d"))
+        dim = 3
     D = display(t, dim)
-    sym = D.symbol
+    sym = "Ar" if argon else D.symbol
     lattice = "hex" if dim == 2 else "fcc"
     cells = {2: {"small": 8, "large": 12}, 3: {"small": 3, "large": 4}}[dim][size]
-    rho, T = PHASES[dim][phase]
+    rho, T = argon_state() if argon else STATES[dim][phase]
     st.caption(t("m06.conditions", rho=D.fmt("density", rho), T=D.fmt("temperature", T, 2)))
     box = build_lattice(lattice, cells, rho)[1]
     r_cut = float(min(2.5, 0.49 * box.min()))
+    # Liquid argon starts very hot so that the fcc crystal melts, then cools to 85 K.
+    schedule = dict(initial_temperature=6.0, tau_t=1.0, n_steps=5000) if argon else \
+        dict(n_steps=2000 if dim == 2 else 1500)
     r = simulate(t, dim=dim, lattice=lattice, cells=cells, density=rho, temperature=T,
-                 r_cut=r_cut, n_steps=2000 if dim == 2 else 1500, save_every=20, seed=3)
+                 r_cut=r_cut, save_every=20, seed=3, **schedule)
 
-    x, g = A.rdf(r, 0.4, n_bins=120)
+    x, g = A.rdf(r, 0.5 if argon else 0.4, n_bins=120)
     n_r = A.coordination_number(x, g, rho, dim)
     r_min = A.first_minimum_after_peak(x, g)
     cn = float(np.interp(r_min, x, n_r))
@@ -373,6 +405,8 @@ def _m06_sim(t):
     with b:
         show(fg)
         show(fn)
+    if argon:
+        argon_comparison(t, x, g, r_min)
     r_peak = float(x[np.argmax(g)])
     st.markdown(t("m06.result", r=t.num(r_peak, 2),
                   ra=t.num(to_real("length", r_peak, sym)[0], 2),

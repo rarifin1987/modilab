@@ -59,6 +59,13 @@ def module_page(name: str, sim_fn):
     st.title(t(f"nav.{name}"))
     st.markdown(before)
     st.divider()
+    # Predict before you observe: the prompt stands between text and simulation.
+    # The answer is optional and lives only in the browser session.
+    st.subheader(t("pred.header"))
+    st.markdown(t(f"pred.{name}"))
+    st.text_area(t("pred.box"), key=f"pred_{name}", height=90)
+    st.caption(t("pred.note"))
+    st.divider()
     st.subheader(t("common.sim_header"))
     sim_fn(t)
     st.divider()
@@ -248,8 +255,13 @@ def units_sidebar(t: Translator):
     """Global unit controls shown in the sidebar on every page."""
     st.session_state.setdefault("units", "reduced")
     st.session_state.setdefault("ref_el", "Ar")
-    st.radio(t("units.label"), ["reduced", "real"], key="units", horizontal=True,
-             format_func=lambda k: t(f"units.{k}"), help=t("units.help"))
+    # The widget key contains the language: when the option labels change with the
+    # language, a fixed key would leave the radio buttons without a visible choice.
+    options = ["reduced", "real"]
+    st.session_state.units = st.radio(
+        t("units.label"), options, index=options.index(st.session_state.units),
+        key=f"units_{t.code}", horizontal=True,
+        format_func=lambda k: t(f"units.{k}"), help=t("units.help"))
     symbols = element_symbols()
     st.selectbox(t("units.element"), symbols, key="ref_el",
                  format_func=lambda k: f"{k} ({el_name(t, k)})")

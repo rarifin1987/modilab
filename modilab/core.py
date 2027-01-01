@@ -3,6 +3,21 @@
 All quantities are in reduced units (sigma = epsilon = m = k_B = 1).
 The implementation is vectorised with NumPy and kept deliberately simple so
 that students can read it; it is not optimised for large systems.
+
+How to read this file
+---------------------
+The code follows the order of the learning modules:
+
+    Module 1  lj_potential, lj_force       the force between two atoms
+    Module 2  dimer                        Euler and velocity Verlet side by side
+    Module 3  compute_forces               periodic box, minimum image, cutoff
+    Module 4  instantaneous_temperature,   temperature, thermostats
+              run (thermostat block)
+    Module 5  initial_velocities           a start far from equilibrium
+    Module 6  build_lattice                crystals from which solids and liquids start
+
+Start with lj_force, then compute_forces, then the loop in run. Everything else
+prepares the input of that loop or stores its output.
 """
 
 from __future__ import annotations
@@ -33,7 +48,18 @@ def lattice_counts(lattice: str, cells: int) -> tuple[int, tuple[int, ...]]:
 
 
 def build_lattice(lattice: str, cells: int, density: float):
-    """Perfect lattice positions and box lengths for a given reduced density."""
+    """Perfect lattice positions and box lengths for a given reduced density.
+
+    A crystal is built by repeating a small cell. The number of atoms per cell
+    (1 for square and sc, 2 for the rectangular hexagonal cell, 4 for fcc) and
+    the density rho = atoms / volume fix the cell length a. Example for fcc:
+    rho = 4 / a**3, hence a = (4 / rho)**(1/3).
+
+    A lattice is a convenient start because no two atoms overlap; an overlap
+    would give an enormous r**-12 repulsion in the first step. If the density is
+    low, neighbours start further apart than the potential minimum
+    (1.12 sigma) and attract each other as soon as the run begins.
+    """
     n, reps = lattice_counts(lattice, cells)
     if lattice == "square":
         a = density ** -0.5
@@ -138,16 +164,34 @@ class Result:
 
 # --------------------------------------------------------------------------- physics
 def degrees_of_freedom(n: int, dim: int) -> int:
-    return dim * n - dim               # total momentum is fixed at zero
+    """Number of independent velocity components.
+
+    The total momentum is set to zero at the start and Newton's third law keeps
+    it zero, so `dim` of the dim * n velocity components are not independent.
+    The correction matters for small systems: about 1 % for 100 atoms.
+    """
+    return dim * n - dim
 
 
 def instantaneous_temperature(v: np.ndarray) -> float:
+    """Temperature from equipartition: each degree of freedom holds k_B T / 2.
+
+    With m = k_B = 1 this gives T = sum(v**2) / N_f. For a few hundred atoms the
+    result fluctuates from step to step even in equilibrium. The fluctuation is
+    physical, not an error, and shrinks as 1 / sqrt(N).
+    """
     n, dim = v.shape
     return float(np.sum(v ** 2) / degrees_of_freedom(n, dim))
 
 
 def initial_velocities(n: int, dim: int, T: float, mode: str,
                        rng: np.random.Generator) -> np.ndarray:
+    """Initial velocities with zero total momentum and exactly temperature T.
+
+    "gaussian" draws each component from a normal distribution, which is the
+    Maxwell-Boltzmann distribution. "equal_speed" is deliberately unphysical:
+    Module 5 uses it to show that collisions alone create the correct shape.
+    """
     if mode == "equal_speed":
         # Every atom gets the same speed in a random direction, a state far from
         # equilibrium. Atoms come in pairs with opposite velocities so that the
@@ -164,7 +208,12 @@ def initial_velocities(n: int, dim: int, T: float, mode: str,
 
 
 def lj_potential(r, r_cut: Optional[float] = None, shifted: bool = False):
-    """Lennard-Jones pair energy U(r) in reduced units."""
+    """Lennard-Jones pair energy U(r) in reduced units.
+
+    r**-6 is the London attraction between induced dipoles. r**-12 stands for
+    the repulsion of overlapping electron clouds; the exponent 12 is a
+    convenient choice (the square of r**-6), not a result of theory.
+    """
     r = np.asarray(r, dtype=float)
     u = 4.0 * (r ** -12 - r ** -6)
     if shifted and r_cut is not None:
@@ -173,46 +222,79 @@ def lj_potential(r, r_cut: Optional[float] = None, shifted: bool = False):
 
 
 def lj_force(r):
-    """Magnitude of the Lennard-Jones pair force F(r) = -dU/dr (positive = repulsive)."""
+    """Lennard-Jones pair force F(r) = -dU/dr (positive = repulsive).
+
+    F = 0 at r = 2**(1/6) = 1.122, the bottom of the well. At r = 1 the energy is
+    zero but the force is not: it is strongly repulsive (F = 24).
+    """
     r = np.asarray(r, dtype=float)
     return 24.0 * (2.0 * r ** -13 - r ** -7)
 
 
 def compute_forces(pos: np.ndarray, box, r_cut: float):
-    """Forces, total potential energy and virial (sum of r_ij . F_ij over pairs)."""
+    """Forces, total potential energy and virial (sum of r_ij . F_ij over pairs).
+
+    This is the most expensive part of any MD code. All N * N distances are
+    computed at once, so doubling N makes a step about four times slower.
+    Research codes avoid distant pairs with neighbour or cell lists; that is
+    faster but harder to read, so it is not done here.
+    """
     box = np.asarray(box, dtype=float)
+    # dr[i, j] is the vector from atom j to atom i.
     dr = pos[:, None, :] - pos[None, :, :]
-    dr -= box * np.round(dr / box)             # minimum image convention
+    # Minimum image convention: np.round counts how many whole boxes lie between
+    # the two atoms; subtracting them leaves the nearest copy of atom j. This is
+    # unambiguous only if r_cut is not larger than half the box length.
+    dr -= box * np.round(dr / box)
     r2 = np.einsum("ijk,ijk->ij", dr, dr)
-    np.fill_diagonal(r2, np.inf)
+    np.fill_diagonal(r2, np.inf)               # an atom exerts no force on itself
     inside = r2 < r_cut ** 2
+    # Only r**2 is needed below, so no square root is ever taken.
 
     inv_r2 = np.where(inside, 1.0 / r2, 0.0)
     inv_r6 = inv_r2 ** 3
+    # The potential is shifted by u_cut so that it reaches zero at the cutoff.
+    # Without the shift the energy would jump each time a pair crosses r_cut and
+    # the total energy would not be conserved. The force still has a small jump.
     u_cut = 4.0 * (r_cut ** -12 - r_cut ** -6)
     u = np.where(inside, 4.0 * (inv_r6 ** 2 - inv_r6) - u_cut, 0.0)
+    # f_scalar = F(r) / r, so that the force vector is simply f_scalar * dr.
     f_scalar = np.where(inside, 24.0 * (2.0 * inv_r6 ** 2 - inv_r6) * inv_r2, 0.0)
 
     forces = np.einsum("ij,ijk->ik", f_scalar, dr)
+    # Each pair appears twice in the N x N tables, hence the factor 0.5.
     energy = 0.5 * float(np.sum(u))
     virial = 0.5 * float(np.sum(f_scalar * np.where(inside, r2, 0.0)))
     return forces, energy, virial
 
 
 def instantaneous_pressure(n: int, volume: float, T: float, virial: float, dim: int) -> float:
+    """Pressure from the virial theorem.
+
+    The first term is the ideal gas pressure N k_B T / V. The second adds the
+    effect of forces: attraction makes it negative, repulsion positive. No
+    correction is applied for the interactions removed by the cutoff.
+    """
     return (n * T + virial / dim) / volume
 
 
 # --------------------------------------------------------------------------- MD loop
 def run(p: Parameters, callback: Optional[Callable[[float], None]] = None) -> Result:
-    """Run an MD simulation with the velocity Verlet integrator."""
+    """Run an MD simulation with the velocity Verlet integrator.
+
+    Without a thermostat (NVE) the total energy is constant, while kinetic and
+    potential energy are exchanged. The temperature can therefore move away from
+    its initial value. It falls when the potential energy rises, for example
+    when a crystal melts, and rises when the potential energy falls, for example
+    when atoms on a lattice that is too open pull each other closer.
+    """
     rng = np.random.default_rng(p.seed)
     dt, dim = p.dt, p.dim
     pos, box, a = build_lattice(p.lattice, p.cells, p.density)
     n = len(pos)
     pos = (pos + rng.uniform(-1, 1, pos.shape) * p.initial_noise * a) % box
     volume = float(np.prod(box))
-    unwrapped = pos.copy()
+    unwrapped = pos.copy()             # never folded back into the box; needed for diffusion
     T_start = p.temperature if p.initial_temperature is None else p.initial_temperature
     v = initial_velocities(n, dim, T_start, p.velocity_init, rng)
     f, ep, vir = compute_forces(pos, box, p.r_cut)
@@ -241,10 +323,13 @@ def run(p: Parameters, callback: Optional[Callable[[float], None]] = None) -> Re
     report_every = max(1, p.n_steps // 100)
 
     for i in range(1, p.n_steps + 1):
+        # Velocity Verlet: half a kick, a full drift, new forces, half a kick.
+        # The symmetry between the first and last line makes the scheme time
+        # reversible, which is why its energy error stays bounded (Module 2).
         v += 0.5 * dt * f
         pos += dt * v
         unwrapped += dt * v
-        pos %= box
+        pos %= box                     # periodic boundary: leave on one side, enter on the other
         f, ep, vir = compute_forces(pos, box, p.r_cut)
         v += 0.5 * dt * f
 
@@ -254,6 +339,12 @@ def run(p: Parameters, callback: Optional[Callable[[float], None]] = None) -> Re
             T0 = p.temperature + (p.final_temperature - p.temperature) * i / p.n_steps
 
         if thermostatted:
+            # Both thermostats multiply all velocities by one factor lam.
+            # Berendsen moves T a fraction dt / tau_t of the way to T0 in each
+            # step, so T approaches T0 exponentially with time constant tau_t.
+            # "rescale" sets T = T0 exactly in each step. Both give the right
+            # mean temperature but suppress its natural fluctuations, so neither
+            # samples the canonical (NVT) ensemble correctly.
             T = instantaneous_temperature(v)
             if p.thermostat == "berendsen":
                 lam = np.sqrt(max(0.0, 1.0 + dt / p.tau_t * (T0 / T - 1.0)))
@@ -261,6 +352,8 @@ def run(p: Parameters, callback: Optional[Callable[[float], None]] = None) -> Re
                 lam = np.sqrt(T0 / T)
             v *= lam
 
+        # Too large a time step lets atoms jump into each other's repulsive core.
+        # The energy then explodes within a few steps, so the run is stopped.
         if not np.all(np.isfinite(v)) or instantaneous_temperature(v) > 1e3:
             stable, failed_step, last_step = False, i, i - 1
             break
@@ -287,6 +380,9 @@ def dimer(r0: float = 1.5, v0: float = 0.0, dt: float = 0.01, n_steps: int = 200
     """Two Lennard-Jones atoms (mass 1 each) moving along a line.
 
     The relative coordinate r obeys mu * r'' = F(r) with reduced mass mu = 1/2.
+    Euler uses only the force at the start of the step and therefore always
+    overshoots; the error adds up and the energy grows. Velocity Verlet uses the
+    force at both ends of the step, at the same cost of one new force per step.
     method: "euler" (explicit Euler) or "verlet" (velocity Verlet).
     """
     mu = 0.5
